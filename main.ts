@@ -3,11 +3,29 @@
 // not only white space), writes it byte-identical to $MAKEFUN_OUTPUT_DIR/entry.txt
 // (default /output/entry.txt), reads the output back and exits non-zero unless
 // the bytes match. Node 22, standard library only, deterministic.
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+//
+// Version 2: after creating the output parent directory, explicitly verify it
+// exists and is a directory before writing, instead of assuming mkdirSync
+// succeeded.
+// Version 3: the gate check is a named function, validated once right after
+// decoding and again immediately before writing, so nothing can reach the
+// write step without passing the gate.
+import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MAX_CHARS = 1000;
+
+function checkGate(text) {
+  if (text.length < 1 || text.length > MAX_CHARS) {
+    console.error(`entry.txt must be 1 to ${MAX_CHARS} characters, got ${text.length}`);
+    process.exit(1);
+  }
+  if (text.trim().length === 0) {
+    console.error("entry.txt must not be only white space");
+    process.exit(1);
+  }
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 const entryPath = join(here, "entry.txt");
@@ -21,18 +39,17 @@ try {
   process.exit(1);
 }
 
-if (text.length < 1 || text.length > MAX_CHARS) {
-  console.error(`entry.txt must be 1 to ${MAX_CHARS} characters, got ${text.length}`);
-  process.exit(1);
-}
-if (text.trim().length === 0) {
-  console.error("entry.txt must not be only white space");
-  process.exit(1);
-}
+checkGate(text);
 
 const outDir = process.env.MAKEFUN_OUTPUT_DIR || "/output/entry.txt";
 const outPath = resolve(outDir.endsWith("entry.txt") ? outDir : join(outDir, "entry.txt"));
-mkdirSync(dirname(outPath), { recursive: true });
+const outParent = dirname(outPath);
+mkdirSync(outParent, { recursive: true });
+if (!existsSync(outParent) || !statSync(outParent).isDirectory()) {
+  console.error(`output directory ${outParent} does not exist or is not a directory`);
+  process.exit(1);
+}
+checkGate(text);
 writeFileSync(outPath, input);
 
 const back = readFileSync(outPath);
